@@ -1,4 +1,5 @@
 import os
+import inspect
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
@@ -46,19 +47,29 @@ app = FastAPI(
 
 allowed_origins_env = os.getenv("CORS_ALLOW_ORIGINS", "")
 allowed_origins = [o.strip() for o in allowed_origins_env.split(",") if o.strip()]
+allow_origin_regex = (os.getenv("CORS_ALLOW_ORIGIN_REGEX", "") or "").strip()
 if not allowed_origins:
     allowed_origins = [
         "http://127.0.0.1:8001",
         "http://localhost:8001",
     ]
+if not allow_origin_regex:
+    # Allow FE deployed by IP/domain on port 8001 when explicit origin list is missing or outdated.
+    allow_origin_regex = r"^https?://([A-Za-z0-9.-]+)(:8001)?$"
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=allowed_origins,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+cors_kwargs = {
+    "allow_origins": allowed_origins,
+    "allow_origin_regex": allow_origin_regex,
+    "allow_credentials": True,
+    "allow_methods": ["*"],
+    "allow_headers": ["*"],
+}
+
+# Newer Starlette versions support PNA preflight via allow_private_network.
+if "allow_private_network" in inspect.signature(CORSMiddleware).parameters:
+    cors_kwargs["allow_private_network"] = True
+
+app.add_middleware(CORSMiddleware, **cors_kwargs)
 
 
 def _extract_error_message(detail: Any, default: str) -> str:
